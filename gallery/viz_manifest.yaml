@@ -2,11 +2,11 @@
 # the PyAutoEyes dashboard. Do not edit by hand: rerun
 # `bash gallery/gallery_run.sh --all` (or `python gallery/gallery_build.py`).
 schema: 1
-generated: '2026-12-15'
+generated: '2026-12-17'
 rendered_with:
-  autocti: 2026.12.15.1
-  autoarray: 2026.12.15.1
-  autofit: 2026.12.15.1
+  autocti: 2026.12.17.1
+  autoarray: 2026.12.17.1
+  autofit: 2026.12.17.1
 figure_count: 135
 figures:
 - file: scripts/dataset_1d/images/visualization/dataset/subplot_data_list.png
