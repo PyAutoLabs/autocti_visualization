@@ -40,6 +40,7 @@ gb = importlib.util.module_from_spec(_spec)
 _sys.modules[_spec.name] = gb
 _spec.loader.exec_module(gb)
 
+REAL_STACK_VERSIONS = gb.stack_versions
 PNG_BYTES = b"\x89PNG\r\n\x1a\n"  # a header is enough: the builder never decodes
 
 
@@ -200,3 +201,54 @@ def test_check_never_rewrites_gallery_md(tree):
     (tree / "scripts" / "alpha" / "images" / "visualization" / "c.png").write_bytes(PNG_BYTES)
     _build(tree, "--check")
     assert (tree / "GALLERY.md").read_text() == before
+
+
+MAINS = {"autocti": "main@2a91ff5", "autoarray": "main@0f1e2d3", "autofit": "main@4c5b6a7"}
+
+
+def _use_mains(monkeypatch, value=",".join(f"{k}={v}" for k, v in MAINS.items())):
+    monkeypatch.setattr(gb, "stack_versions", REAL_STACK_VERSIONS)
+    monkeypatch.setenv("GALLERY_RENDERED_WITH", value)
+
+
+def test_a_mains_render_is_stamped_with_the_checkouts(tree, monkeypatch):
+    """A source checkout's ``__version__`` is its last release, so ``render.yml`` names
+    each library's commit; both the manifest and GALLERY.md say that."""
+    for name in gb.STACK:
+        stale = type(_sys)(name)
+        stale.__version__ = "2024.11.13.2"
+        monkeypatch.setitem(_sys.modules, name, stale)
+    _use_mains(monkeypatch)
+    assert gb.main(["--root", str(tree)]) == 0
+    doc = yaml.safe_load((tree / "gallery" / "viz_manifest.yaml").read_text())
+    assert doc["schema"] == 1
+    assert doc["rendered_with"] == MAINS
+    assert (
+        "Rendered with PyAutoCTI `main@2a91ff5` · 2 figures." in (tree / "GALLERY.md").read_text()
+    )
+    assert gb.main(["--root", str(tree), "--check"]) == 0
+    # A released stack still gives its versions.
+    monkeypatch.delenv("GALLERY_RENDERED_WITH")
+    assert gb.main(["--root", str(tree)]) == 0
+    doc = yaml.safe_load((tree / "gallery" / "viz_manifest.yaml").read_text())
+    assert doc["rendered_with"] == dict.fromkeys(gb.STACK, "2024.11.13.2")
+
+
+@pytest.mark.parametrize(
+    "value", ["autocti=main@2a91ff5", "main@2a91ff5", "autocti=,autoarray=a,autofit=b"]
+)
+def test_a_partial_stack_identity_is_refused(tree, monkeypatch, value):
+    _use_mains(monkeypatch, value)
+    with pytest.raises(SystemExit, match="GALLERY_RENDERED_WITH must be"):
+        gb.main(["--root", str(tree)])
+
+
+def test_render_workflow_names_every_library_of_the_stack():
+    """The workflow's mains mode sets an identity the builder accepts."""
+    text = (ROOT / ".github" / "workflows" / "render.yml").read_text()
+    value = text.split('echo "GALLERY_RENDERED_WITH=', 1)[1].split('" >> "$GITHUB_ENV"', 1)[0]
+    assert gb.named_stack(value) == {
+        "autocti": "main@$(sha PyAutoCTI)",
+        "autoarray": "main@$(sha PyAutoArray)",
+        "autofit": "main@$(sha PyAutoFit)",
+    }
