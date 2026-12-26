@@ -92,7 +92,8 @@ PNG set is exactly what the last run produced. Commit the PNGs, `GALLERY.md` and
 **The tracked manifest** (`gallery/viz_manifest.yaml`, schema 1) lists every committed PNG as
 `{file, producer, domain, source, bytes, sha256}` (`source` = the sub-folder path within the
 producer's image dir, e.g. `parallel_serial/norm_5000/fit_dataset`, `dataset` or `direct`),
-plus `rendered_with:` (the autocti / autoarray / autofit versions) and `generated:` (the date
+plus `rendered_with:` (the autocti / autoarray / autofit versions, or `main@<sha>` each when
+`render.yml` renders the library mains and sets `GALLERY_RENDERED_WITH`) and `generated:` (the date
 the figures or stack last changed — carried over on an unchanged rebuild, so re-running is a
 git no-op). There are no mtimes: it is reproducible from a checkout. `--check` ignores only
 `generated:` and `rendered_with:`; any added, removed or byte-changed PNG fails it. It is the
