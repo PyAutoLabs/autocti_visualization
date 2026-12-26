@@ -19,7 +19,8 @@ The tracked manifest lists every committed PNG figure with its producer script,
 domain, source type (the sub-folder path within the script's image dir, e.g.
 ``parallel_serial/norm_5000/dataset`` or ``direct``), repo-relative path, byte size and sha256 content hash
 (no mtimes, so it is reproducible from a checkout), plus the stack it was rendered
-with (``rendered_with:`` — autocti / autoarray / autofit versions) and
+with (``rendered_with:`` — autocti / autoarray / autofit versions, or
+``main@<sha>`` for a render from the library mains) and
 the date it last changed (``generated:``). The organ PyAutoEyes reads it to link to
 this repo's PNGs; it copies nothing. ``generated:`` and ``rendered_with:`` are carried
 over unchanged when a rebuild finds the same figures rendered with the same stack, so
@@ -40,6 +41,12 @@ Usage (from the repo root):
     python gallery/gallery_build.py --embed   # also write a self-contained
                                               # output/gallery/gallery_embedded.html
 
+A source checkout's ``__version__`` is the stamp of its last release, not what was
+rendered. So a render from library checkouts sets ``GALLERY_RENDERED_WITH`` to name
+each one, and the header and ``rendered_with:`` then say that instead::
+
+    GALLERY_RENDERED_WITH="autocti=main@2a91ff5,autoarray=main@0f1e2d3,autofit=main@4c5b6a7"
+
 ``--check`` never rewrites GALLERY.md or the tracked manifest. For GALLERY.md it
 compares everything except the version header line (``Rendered with PyAutoCTI ...``);
 for the manifest everything except ``generated:`` and ``rendered_with:``. So a PR built
@@ -55,6 +62,7 @@ import base64
 import datetime
 import hashlib
 import html
+import os
 import re
 import sys
 from pathlib import Path
@@ -71,6 +79,8 @@ TRACKED_MANIFEST = Path("gallery") / "viz_manifest.yaml"
 OUTPUT_MANIFEST = Path("output") / "gallery" / "viz_manifest.yaml"
 MANIFEST_SCHEMA = 1
 STACK = ("autocti", "autoarray", "autofit")
+# The stack identity a render from library checkouts gives (see the module docstring).
+RENDERED_WITH_ENV = "GALLERY_RENDERED_WITH"
 # Header fields a --check ignores (they change with the stack, not the figures).
 VOLATILE_KEYS = ("generated", "rendered_with")
 
@@ -214,9 +224,27 @@ def render_markdown(manifest: dict, version: str) -> str:
     return "\n".join(lines + body) + "\n"
 
 
+def named_stack(text: str) -> dict:
+    """``{package: identity}`` from a ``GALLERY_RENDERED_WITH`` value. It must name every
+    package of the stack: a missing one would be stamped with a stale ``__version__``."""
+    pairs = [item.partition("=") for item in text.split(",")]
+    named = {name.strip(): value.strip() for name, _, value in pairs}
+    if sorted(named) != sorted(STACK) or not all(named.values()):
+        raise SystemExit(
+            f"{RENDERED_WITH_ENV} must be "
+            f"'{','.join(f'{name}=<identity>' for name in STACK)}', got {text!r}"
+        )
+    return {name: named[name] for name in STACK}
+
+
 def stack_versions(autocti_override: str | None = None) -> dict:
-    """``{package: __version__}`` for the rendering stack; "unknown" when a package
-    does not import (a missing stack must not block a --check)."""
+    """``{package: identity}`` for the rendering stack: what ``GALLERY_RENDERED_WITH``
+    names, else each package's ``__version__`` ("unknown" when it does not import: a
+    missing stack must not block a build)."""
+    text = os.environ.get(RENDERED_WITH_ENV, "").strip()
+    if text:
+        versions = named_stack(text)
+        return {**versions, "autocti": autocti_override or versions["autocti"]}
     versions = {}
     for name in STACK:
         if name == "autocti" and autocti_override:
@@ -311,15 +339,6 @@ def _normalise_version_line(text: str) -> str:
     )
 
 
-def autocti_version() -> str:
-    try:
-        import autocti
-
-        return autocti.__version__
-    except Exception:  # noqa: BLE001 — a missing stack must not block a --check
-        return "unknown"
-
-
 def check(manifest: dict, root: Path = REPO_ROOT) -> list[str]:
     """Problems: unresolvable manifest entries, on-disk images missing from the
     manifest, and a committed GALLERY.md or tracked gallery/viz_manifest.yaml that
@@ -396,7 +415,8 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--version-string",
         default=None,
-        help="PyAutoCTI version for the GALLERY.md header (default: autocti.__version__).",
+        help="PyAutoCTI version for the GALLERY.md header and manifest "
+        "(default: the GALLERY_RENDERED_WITH identity, else autocti.__version__).",
     )
     args = parser.parse_args(argv)
     root = args.root.resolve()
@@ -417,11 +437,11 @@ def main(argv=None) -> int:
         # The gitignored copy mirrors whatever is tracked; --check never rewrites it.
         tracked_text = tracked_path.read_text() if tracked_path.is_file() else None
     else:
-        version = args.version_string or autocti_version()
-        (root / GALLERY_MD).write_text(render_markdown(manifest, version))
+        rendered_with = stack_versions(args.version_string)
+        (root / GALLERY_MD).write_text(render_markdown(manifest, rendered_with["autocti"]))
         doc = build_figure_manifest(
             manifest,
-            rendered_with=stack_versions(args.version_string),
+            rendered_with=rendered_with,
             previous=load_manifest(tracked_path),
             root=root,
         )

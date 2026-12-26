@@ -121,9 +121,13 @@ jobs:
       - name: Report where the stack came from
         run: |
           if [ -z "$VERSION" ]; then
+            sha() { git -C "$LIBS/$1" rev-parse --short HEAD; }
             for r in PyAutoNerves PyAutoFit PyAutoArray PyAutoCTI; do
-              echo "$r main@$(git -C "$LIBS/$r" rev-parse --short HEAD)"
+              echo "$r main@$(sha "$r")"
             done
+            # A source checkout's __version__ is a stale stamp, so gallery_build.py
+            # takes the stack for GALLERY.md and the manifest's rendered_with: from here.
+            echo "GALLERY_RENDERED_WITH=autocti=main@$(sha PyAutoCTI),autoarray=main@$(sha PyAutoArray),autofit=main@$(sha PyAutoFit)" >> "$GITHUB_ENV"
           else
             echo "PyPI autocti==$VERSION"
           fi
